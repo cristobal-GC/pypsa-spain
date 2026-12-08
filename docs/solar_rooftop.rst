@@ -25,6 +25,8 @@ In short, the estimates start from the average residential building of each regi
 
 The values in the data file are module (DC, kWp) capacities: in the paper, PV modules and inverter are sized separately, with the inverter set to a DC/AC ratio of 1.2. Since PyPSA-Eur `#2078 <https://github.com/PyPSA/pypsa-eur/pull/2078>`_, solar PV capacities, potentials and availability profiles refer to AC capacity, and rooftop PV uses the ratio ``sector: solar_rooftop_dc_ac_ratio`` (1.075 by default). The rule therefore divides the kW/person values by that same ratio, so that the potential and the profile of rooftop PV are on the same AC basis. Changing the ratio in the configuration keeps both coherent.
 
+Each clustered region takes the average of the kW/person values of the NUTS2 regions it overlaps, weighted by the population living in each overlap. The population data depend on ``pypsa_spain: pop_layouts_HR`` (see :doc:`pop_layouts`): the Spanish municipalities if it is enabled, or the NUTS3 regions of PyPSA-Eur otherwise. Each municipality or NUTS3 region takes the kW/person value of its NUTS2 region, and its population is split among the clustered regions it overlaps in proportion to the overlapped area.
+
 Three scenarios are provided:
 
 .. list-table::
@@ -71,7 +73,7 @@ Diagnostic plots
 
 The rule also produces a control map, ``map_kw_per_person.png``, under ``resources/{PREFIX}/{NAME}/solar_rooftop/``. It shows the clustered regions of the Iberian Peninsula and the Balearic Islands coloured by their kW/person value (AC), with the NUTS2 boundaries overlaid. The title reports the scenario, the range of kW/person values and the total potential.
 
-The figure below shows the control map for ``scenario: roof_fraction`` with ``roof_fraction: 0.25``.
+The figure below shows the control map for ``scenario: roof_fraction`` with ``roof_fraction: 0.25``, in a model with one clustered region per NUTS2 region.
 
 .. figure:: img/solar_rooftop_roof_fraction.png
   :width: 85%
@@ -85,4 +87,4 @@ Modelling assumptions and limitations
 - Only residential buildings are considered. Commercial and industrial roofs are excluded.
 - The full roof values, on which the ``roof_fraction`` scenario is based, do not deduct shading, obstacles, orientation or structural limits. The ``roof_fraction`` parameter can be used to account for them.
 - Building data are from 2011, while household size is from 2026.
-- The kW/person value is assumed to be homogeneous within each NUTS2 region, and the weighting for clustered regions uses areas, not population.
+- The kW/person value is assumed to be homogeneous within each NUTS2 region.

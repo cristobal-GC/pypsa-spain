@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 # Rooftop PV capacity per person for each clustered region.
 #
 # The approach consists in, for each clustered region, averaging the kW/person values of the
-# NUTS2 regions it overlaps, weighted by the overlapped area.
+# NUTS2 regions it overlaps, weighted by the population living in each overlap. The population
+# is taken from the Spanish municipalities if pop_layouts_HR is enabled, and otherwise from the
+# NUTS3 regions, which is the population data used by PyPSA-Eur.
 
 ##### Scenario name in config -> column in the kW/person file
 ##### (roof_fraction: the full roof value is scaled by the roof_fraction parameter)
@@ -40,25 +42,33 @@ SCENARIO_COLUMNS = {
 }
 
 
-def fun_kw_per_person_by_region(regions, nuts2_ES, df_kw, column):
+def fun_kw_per_person_by_region(regions, pop_shapes, df_kw, column):
 
-    ##### Add kW/person to nuts2_ES
-    nuts2_ES = nuts2_ES.join(df_kw[column].rename("kw_per_person"), how="inner")
+    ##### Add kW/person to pop_shapes (columns: nuts2, pop, geometry), according to their NUTS2 region
+    pop_shapes = pop_shapes.assign(
+        kw_per_person=pop_shapes["nuts2"].map(df_kw[column]),
+        area_shape=pop_shapes.geometry.area,
+    ).dropna(subset="kw_per_person")
 
-    ##### Make intersection, and weight by intersected area
+    ##### Make intersection, and split the population of each shape by intersected area
     intersected = gpd.overlay(
-        nuts2_ES[["kw_per_person", "geometry"]],
+        pop_shapes[["kw_per_person", "pop", "area_shape", "geometry"]],
         regions.rename_axis("name").reset_index()[["name", "geometry"]],
         how="intersection",
     )
-    intersected["area_intersection"] = intersected.geometry.area
-    area = intersected.groupby("name")["area_intersection"].sum()
-    intersected["weight"] = intersected["area_intersection"] / intersected["name"].map(area)
+    intersected["pop"] *= intersected.geometry.area / intersected["area_shape"]
+
+    ##### Make average weighted by population
+    pop = intersected.groupby("name")["pop"].sum()
+    if pop.empty or not (pop > 0).all():
+        raise ValueError(
+            f"No population assigned to regions {list(pop.index[~(pop > 0)])}"
+        )
 
     ##### Regions not overlapping any NUTS2 region are not included
-    return (intersected["weight"] * intersected["kw_per_person"]).groupby(
+    return (intersected["pop"] * intersected["kw_per_person"]).groupby(
         intersected["name"]
-    ).sum()
+    ).sum() / pop
 
 
 def plot_kw_per_person(regions, kw_per_person, nuts2_ES, title, fn):
@@ -140,7 +150,7 @@ if __name__ == "__main__":
     ######################################## PyPSA-Spain
     #
     # Overwrite the 2 kW/person of PyPSA-Eur with a kW/person value for each clustered region,
-    # obtained from NUTS2 values weighted by overlapped area. Regions not overlapping any NUTS2
+    # obtained from NUTS2 values weighted by population. Regions not overlapping any NUTS2
     # region keep the PyPSA-Eur value.
     solar_rooftop = snakemake.params.solar_rooftop
     regions = gpd.read_file(snakemake.input.onshore_regions).set_index("name").to_crs(3035)
@@ -169,8 +179,23 @@ if __name__ == "__main__":
 
         nuts2_ES = gpd.read_file(snakemake.input.nuts2_ES).set_index("id").to_crs(3035)
 
+        ##### Population used for weighting: municipalities (pop_layouts_HR) or NUTS3 (PyPSA-Eur)
+        if snakemake.input.pop_municipalities:
+            pop_source = "municipalities"
+            pop_shapes = gpd.read_file(snakemake.input.pop_municipalities)
+            pop_shapes["nuts2"] = pop_shapes["cod_nut3"].str[:4]
+            pop_shapes = pop_shapes.rename(columns={"pob_23": "pop"})
+        else:
+            pop_source = "NUTS3"
+            pop_shapes = gpd.read_file(snakemake.input.nuts3_shapes)
+            pop_shapes = pop_shapes.rename(columns={"level2": "nuts2"})
+        logger.info(
+            f"##### [PyPSA-Spain] <build_solar_rooftop_potentials.py> NUTS2 kW/person values "
+            f"weighted by population ({pop_source})"
+        )
+
         kw_per_person_nuts2 = fun_kw_per_person_by_region(
-            regions, nuts2_ES, df_kw, column
+            regions, pop_shapes.to_crs(3035), df_kw, column
         )
         ##### The kW/person values of the source (Gallego-Castillo et al., 2021) are module
         ### (DC, kWp) capacities: the PV is sized separately from an inverter at DC/AC = 1.2.

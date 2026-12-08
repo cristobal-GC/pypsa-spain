@@ -81,16 +81,32 @@ rule build_solar_rooftop_potentials:
         class_regions=resources("regions_by_class_solar.geojson"),
         cutout=lambda w: input_cutout(w),
         onshore_regions=resources("onshore_regions.geojson"),  ##### PyPSA-Spain: solar_rooftop
-        nuts2_ES=lambda w: (  ##### PyPSA-Spain: solar_rooftop
+        #################### PyPSA-Spain: solar_rooftop
+        nuts2_ES=lambda w: (
             "data_ES/nuts/NUTS2_ES.geojson"
             if config_provider("pypsa_spain", "solar_rooftop", "enable", default=False)(w)
             else []
         ),
-        kw_per_person=lambda w: (  ##### PyPSA-Spain: solar_rooftop
+        kw_per_person=lambda w: (
             "data_ES/solar_rooftop/rooftop_pv_kw_per_person_nuts2.csv"
             if config_provider("pypsa_spain", "solar_rooftop", "enable", default=False)(w)
             else []
         ),
+        # population weights if pop_layouts_HR is enabled
+        pop_municipalities=lambda w: (
+            config_provider("pypsa_spain", "pop_layouts_HR", "file")(w)
+            if config_provider("pypsa_spain", "solar_rooftop", "enable", default=False)(w)
+            and config_provider("pypsa_spain", "pop_layouts_HR", "enable", default=False)(w)
+            else []
+        ),
+        # population weights if pop_layouts_HR is disabled
+        nuts3_shapes=lambda w: (
+            resources("nuts3_shapes.geojson")
+            if config_provider("pypsa_spain", "solar_rooftop", "enable", default=False)(w)
+            and not config_provider("pypsa_spain", "pop_layouts_HR", "enable", default=False)(w)
+            else []
+        ),
+        ####################
     output:
         potentials=resources("solar_rooftop_potentials.csv"),
         map_kw_per_person=resources("solar_rooftop/map_kw_per_person.png"),  ##### PyPSA-Spain: solar_rooftop
